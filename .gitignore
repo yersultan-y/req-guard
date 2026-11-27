@@ -1,0 +1,19 @@
+# Secrets & local config
+.env
+.env.local
+
+# Python & caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.cache/
+*.egg-info/
+dist/
+build/
+
+# Generated reports & local scratch files
+output/
+*.log
+.DS_Store

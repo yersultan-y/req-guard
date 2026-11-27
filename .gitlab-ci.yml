@@ -1,0 +1,23 @@
+# Пример интеграции ReqGuard как автоматического Quality Gate в GitLab CI/CD
+stages:
+  - requirements-review
+
+req-guard-check:
+  stage: requirements-review
+  image: python:3.11-slim
+  rules:
+    - changes:
+        - "specs/**/*.{md,pdf,docx}"
+  before_script:
+    - pip install --no-cache-dir -r requirements.txt
+  script:
+    - |
+      python cli.py review specs/requirements.md output/requirements-report.md \
+        --json output/requirements-report.json \
+        --strict
+  artifacts:
+    when: always
+    paths:
+      - output/requirements-report.md
+      - output/requirements-report.json
+    expire_in: 14 days

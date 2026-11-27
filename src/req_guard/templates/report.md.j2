@@ -1,0 +1,229 @@
+# Отчёт статической проверки требований (ReqGuard)
+
+> Автоматический аудит по стандартам **ISO/IEC/IEEE 29148:2018 (п. 5.2.5, 5.2.6)**, **IEEE Std 830-1998 (п. 4.3)**, **INCOSE GtWR**, **RFC 9110 / RFC 9457** и **OWASP API Top 10:2023**.
+
+---
+
+## 1. Паспорт прогона
+
+| Параметр | Значение |
+| :--- | :--- |
+| **Проверяемый документ** | `{{ report.document.file_name }}` ({{ report.document.file_format | upper }}, стр.: {{ report.document.page_count }}) |
+| **SHA-256 документа** | `{{ report.document.sha256[:16] }}…` |
+| **Дата и время прогона** | {{ report.telemetry.run_timestamp }} |
+| **Модель LLM** | {{ report.telemetry.models_used | join(", ") }} |
+| **Режим аудита** | {{ report.telemetry.mode }} |
+| **Версия агента** | {{ report.telemetry.agent_version }} |
+| **Парсер документа** | {{ report.document.parser_used }} |
+| **Запросы к LLM / Кэш** | {{ report.telemetry.llm_calls }} вызовов / {{ report.telemetry.cache_hits }} из кэша (токены: {{ report.telemetry.input_tokens }} in / {{ report.telemetry.output_tokens }} out) |
+| **Время выполнения** | {{ report.telemetry.elapsed_seconds }} с |
+| **Верификация цитат (Quote Grounding)** | **{{ report.telemetry.quote_grounding_rate }}%** (отсеяно неверифицированных: {{ report.telemetry.dropped_ungrounded_count }}, отсеяно ложных срабатываний критиком: {{ report.telemetry.dropped_fp_count }}) |
+
+{% if report.document.parse_warnings %}
+**Примечания парсера:**
+{% for w in report.document.parse_warnings %}- {{ w }}
+{% endfor %}
+{% endif %}
+{% if report.telemetry.fallback_events %}
+**События отказоустойчивости LLM:**
+{% for ev in report.telemetry.fallback_events %}- {{ ev }}
+{% endfor %}
+{% endif %}
+
+---
+
+## 2. Сводка и вердикт готовности
+
+| Показатель | Значение |
+| :--- | :--- |
+| **Итоговый вердикт** | **{{ report.score.verdict }}** (CI/CD exit code: `{{ report.score.exit_code }}`) |
+| **Индекс готовности спецификации (Readiness Score)** | **{{ report.score.score }} / 100**{% if report.score.blocker_cap_applied %} *(применён потолок ≤ 59.0 из-за наличия Blocker; базовый балл: {{ report.score.raw_score }})*{% endif %} |
+| **Всего выделено элементов / содержательных требований** | {{ report.requirements | length }} / {{ report.score.n_requirements }} |
+| **Всего подтверждённых нарушений** | **{{ report.defects | length }}** (Blocker: **{{ report.score.counts_by_severity.Blocker }}**, Critical: **{{ report.score.counts_by_severity.Critical }}**, Major: **{{ report.score.counts_by_severity.Major }}**, Minor: **{{ report.score.counts_by_severity.Minor }}**) |
+| **Заполненность шаблона документа ($C_{tpl}$)** | {{ (report.score.template_completeness * 100) | round(1) }}% |
+| **Взвешенная плотность дефектов ($D$)** | {{ report.score.defect_density }} ($W = {{ report.score.weighted_defects }}$ / $N_{eff} = {{ report.score.n_effective }}$) |
+
+### Распределение нарушений по критериям качества
+
+| Критерий | Кол-во нарушений |
+| :--- | :---: |
+{% for crit, cnt in report.score.counts_by_criterion.items() %}| {{ crit }} | {{ cnt }} |
+{% endfor %}
+
+### Список критичных дефектов (Blocker и Critical)
+
+{% if critical_defects %}
+| ID | Критичность | Требования | Тип | Суть дефекта |
+| :--- | :---: | :--- | :--- | :--- |
+{% for d in critical_defects %}| **{{ d.defect_id }}** | **{{ d.severity }}** | `{{ d.req_id }}`{% if d.related_req_ids %} ↔ `{{ d.related_req_ids | join("`, `") }}`{% endif %} | {{ d.scope }} | {{ d.title }} |
+{% endfor %}
+{% else %}
+Критичных дефектов уровня Blocker/Critical не обнаружено.
+{% endif %}
+
+---
+
+## 3. Как агент нарезал требования
+
+| Идентификатор в отчёте | Идентификатор в документе | Раздел (строки) | Категория | Краткая формулировка / фрагмент |
+| :--- | :--- | :--- | :--- | :--- |
+{% for req in report.requirements %}| `{{ req.report_id }}` | {{ req.source_id }} | {{ req.section_path }} (стр. {{ req.line_start }}{% if req.line_end != req.line_start %}–{{ req.line_end }}{% endif %}) | `{{ req.category }}` | {{ req.short_summary | replace("|", "\\|") }} |
+{% endfor %}
+
+---
+
+## 4. Проверка каждого требования (ISO/IEC/IEEE 29148:2018 п. 5.2.5)
+
+### Матрица покрытия требований
+
+| ID в отчёте | ID в документе | Статус | Выявленные дефекты |
+| :--- | :--- | :---: | :--- |
+{% for row in coverage_rows %}| `{{ row.report_id }}` | {{ row.source_id }} | {{ row.status }} | {{ row.defect_ids }} |
+{% endfor %}
+
+### Детальные замечания по отдельным требованиям
+
+{% if individual_defects %}
+{% for d in individual_defects %}
+#### {{ d.defect_id }} · [{{ d.severity }}] {{ d.title }}
+- **Требование и место:** `{{ d.req_id }}`{% if d.location_hint %} — {{ d.location_hint }}{% endif %}
+- **Стандарт / Критерий:** {{ d.standard_ref }} — *{{ d.criterion }}*
+- **Цитата из документа** (`{{ d.grounding_status }}`):
+  > {{ d.quote | replace("\n", " ") }}
+- **Суть нарушения:** {{ d.explanation }}
+{% if d.failure_scenario %}- **Сценарий сбоя:** {{ d.failure_scenario }}
+{% endif %}- **Предлагаемая формулировка / исправление:** {{ d.suggested_fix }}
+
+{% endfor %}
+{% else %}
+Отдельных замечаний уровня индивидуального требования (помимо межраздельных и контрактных) не выделено.
+{% endif %}
+
+---
+
+## 5. Проверка всего набора требований (ISO/IEC/IEEE 29148:2018 п. 5.2.6 и IEEE Std 830-1998 п. 4.3)
+
+### 5.1. Матрица противоречий (Непротиворечивость — Set-2 Consistent)
+
+{% if contradiction_defects %}
+{% for d in contradiction_defects %}
+#### {{ d.defect_id }} · [{{ d.severity }}] {{ d.title }}
+- **Конфликтующие элементы:** `{{ d.req_id }}`{% if d.related_req_ids %} ↔ `{{ d.related_req_ids | join("`, `") }}`{% endif %}{% if d.location_hint %} ({{ d.location_hint }}){% endif %}
+- **Стандарт:** {{ d.standard_ref }}
+- **Цитата 1** (`{{ d.grounding_status }}`):
+  > {{ d.quote | replace("\n", " ") }}
+{% if d.secondary_quote %}- **Цитата 2:**
+  > {{ d.secondary_quote | replace("\n", " ") }}
+{% endif %}- **Анализ противоречия:** {{ d.explanation }}
+{% if d.failure_scenario %}- **Риск / сценарий сбоя:** {{ d.failure_scenario }}
+{% endif %}- **Как исправить:** {{ d.suggested_fix }}
+
+{% endfor %}
+{% else %}
+Прямых противоречий между разделами не выявлено.
+{% endif %}
+
+### 5.2. Аудит интеграционного контракта и REST API (RFC 9110 / OWASP API Top 10)
+
+{% if api_defects %}
+{% for d in api_defects %}
+#### {{ d.defect_id }} · [{{ d.severity }}] {{ d.title }}
+- **Элемент:** `{{ d.req_id }}`{% if d.related_req_ids %} ↔ `{{ d.related_req_ids | join("`, `") }}`{% endif %}{% if d.location_hint %} ({{ d.location_hint }}){% endif %}
+- **Стандарт:** {{ d.standard_ref }}
+- **Цитата** (`{{ d.grounding_status }}`):
+  > {{ d.quote | replace("\n", " ") }}
+{% if d.secondary_quote %}- **Связанная цитата:**
+  > {{ d.secondary_quote | replace("\n", " ") }}
+{% endif %}- **Обоснование:** {{ d.explanation }}
+{% if d.failure_scenario %}- **Сценарий сбоя:** {{ d.failure_scenario }}
+{% endif %}- **Рекомендуемый контракт:** {{ d.suggested_fix }}
+
+{% endfor %}
+{% else %}
+Нарушений контракта REST API не обнаружено (либо документ не содержит REST-спецификации).
+{% endif %}
+
+### 5.3. Пробелы полноты набора и банковской/FinTech-специфики (Set-1 Complete)
+
+{% if gap_defects %}
+{% for d in gap_defects %}
+#### {{ d.defect_id }} · [{{ d.severity }}] {{ d.title }}
+- **Привязка:** `{{ d.req_id }}`{% if d.location_hint %} — {{ d.location_hint }}{% endif %}
+- **Стандарт:** {{ d.standard_ref }}
+- **Цитата / основание** (`{{ d.grounding_status }}`):
+  > {{ d.quote | replace("\n", " ") }}
+- **Что не определено:** {{ d.explanation }}
+{% if d.failure_scenario %}- **Риск в разработке/проде:** {{ d.failure_scenario }}
+{% endif %}- **Что дописать в ТЗ:** {{ d.suggested_fix }}
+
+{% endfor %}
+{% else %}
+Существенных пробелов полноты набора не обнаружено.
+{% endif %}
+
+### 5.4. Готовность шаблона документа и артефактов согласования
+
+{% if report.template_findings_summary %}
+{% for note in report.template_findings_summary %}- {{ note }}
+{% endfor %}
+{% else %}
+Обязательные разделы шаблона заполнены.
+{% endif %}
+
+{% if template_defects %}
+{% for d in template_defects %}
+- **{{ d.defect_id }} [{{ d.severity }}]** (`{{ d.req_id }}`): {{ d.title }} — *{{ d.suggested_fix }}*
+{% endfor %}
+{% endif %}
+
+---
+
+## 6. Реестр уточняющих вопросов команде (по ролям)
+
+{% if questions_by_role %}
+{% for role, qlist in questions_by_role.items() %}
+### {{ role }}
+
+| ID | Приоритет | Требования | Уточняющий вопрос | Операционный / тех. риск | Вариант решения по умолчанию |
+| :--- | :---: | :--- | :--- | :--- | :--- |
+{% for q in qlist %}| **{{ q.question_id }}** | **{{ q.priority }}** | `{{ q.req_ids | join("`, `") }}` | {{ q.question | replace("|", "\\|") }} | {{ q.business_or_tech_risk | replace("|", "\\|") }} | {{ q.proposed_default | replace("|", "\\|") }} |
+{% endfor %}
+
+{% endfor %}
+{% else %}
+Уточняющие вопросы не сформированы.
+{% endif %}
+
+---
+
+## 7. Итог: можно ли начинать разработку и тестирование
+
+{% if report.score.verdict == "NO-GO" %}
+**Вердикт: НЕТ (`NO-GO`, exit code `2`).** По текущей редакции документа **нельзя** начинать разработку и тестирование: индекс готовности составляет **{{ report.score.score }} / 100**, обнаружено **{{ report.score.counts_by_severity.Blocker }}** блокирующих и **{{ report.score.counts_by_severity.Critical }}** критических дефектов (включая прямые противоречия и поломки контракта API). Старт разработки без исправлений гарантированно приведёт к расхождениям между мобильным приложением, бэкендом, процессингом и автотестами QA.
+{% elif report.score.verdict == "CONDITIONAL GO" %}
+**Вердикт: УСЛОВНО ДА (`CONDITIONAL GO`, exit code `1`).** Индекс готовности — **{{ report.score.score }} / 100**. Блокирующих противоречий нет, однако перед финализацией спринта необходимо закрыть **{{ report.score.counts_by_severity.Critical }}** критических замечаний и зафиксировать ответы на вопросы приоритета P0/P1.
+{% else %}
+**Вердикт: ДА (`GO`, exit code `0`).** Индекс готовности — **{{ report.score.score }} / 100**. Спецификация не содержит блокирующих и критических дефектов и готова к передаче в разработку и тестирование.
+{% endif %}
+
+### Что исправить в первую очередь (план P0 → P1 → P2)
+
+1. **P0 — Устранить все `Blocker` (до старта разработки):**
+{% for d in blocker_defects %}   - **{{ d.defect_id }}** (`{{ d.req_id }}`): {{ d.title }} — {{ d.suggested_fix }}
+{% else %}   - Дефектов уровня Blocker нет.
+{% endfor %}
+2. **P1 — Закрыть `Critical` и ключевые банковские/данные пробелы (до ревью тест-кейсов QA):**
+{% for d in only_critical_defects %}   - **{{ d.defect_id }}** (`{{ d.req_id }}`): {{ d.title }} — {{ d.suggested_fix }}
+{% else %}   - Дефектов уровня Critical нет.
+{% endfor %}
+3. **P2 — Дозаполнить шаблон, НФТ, локализацию и согласования (`Major` / `Minor`):**
+   - Закрыть оставшиеся замечания Major ({{ report.score.counts_by_severity.Major }}) и Minor ({{ report.score.counts_by_severity.Minor }}), проставить версию/дату документа, заполнить чек-лист ревью, тест-требования и блок согласующих, затем повторить прогон `req-guard`.
+
+{% if report.dropped_false_positives %}
+---
+
+### Приложение: Журнал подавления ложных срабатываний (Adversarial Critic)
+
+{% for fp in report.dropped_false_positives %}- {{ fp }}
+{% endfor %}
+{% endif %}
