@@ -86,11 +86,13 @@
 {% if individual_defects %}
 {% for d in individual_defects %}
 #### {{ d.defect_id }} · [{{ d.severity }}] {{ d.title }}
-- **Требование и место:** `{{ d.req_id }}`{% if d.location_hint %} — {{ d.location_hint }}{% endif %}
+- **Требование и место:** `{{ d.req_id }}`{{ " ↔ `" ~ (d.related_req_ids | join("`, `")) ~ "`" if d.related_req_ids else "" }}{{ " — " ~ d.location_hint if d.location_hint else "" }}
 - **Стандарт / Критерий:** {{ d.standard_ref }} — *{{ d.criterion }}*
 - **Цитата из документа** (`{{ d.grounding_status }}`):
   > {{ d.quote | replace("\n", " ") }}
-- **Суть нарушения:** {{ d.explanation }}
+{% if d.secondary_quote %}- **Связанная цитата:**
+  > {{ d.secondary_quote | replace("\n", " ") }}
+{% endif %}- **Суть нарушения:** {{ d.explanation }}
 {% if d.failure_scenario %}- **Сценарий сбоя:** {{ d.failure_scenario }}
 {% endif %}- **Предлагаемая формулировка / исправление:** {{ d.suggested_fix }}
 
@@ -108,7 +110,7 @@
 {% if contradiction_defects %}
 {% for d in contradiction_defects %}
 #### {{ d.defect_id }} · [{{ d.severity }}] {{ d.title }}
-- **Конфликтующие элементы:** `{{ d.req_id }}`{% if d.related_req_ids %} ↔ `{{ d.related_req_ids | join("`, `") }}`{% endif %}{% if d.location_hint %} ({{ d.location_hint }}){% endif %}
+- **Конфликтующие элементы:** `{{ d.req_id }}`{{ " ↔ `" ~ (d.related_req_ids | join("`, `")) ~ "`" if d.related_req_ids else "" }}{{ " (" ~ d.location_hint ~ ")" if d.location_hint else "" }}
 - **Стандарт:** {{ d.standard_ref }}
 - **Цитата 1** (`{{ d.grounding_status }}`):
   > {{ d.quote | replace("\n", " ") }}
@@ -128,7 +130,7 @@
 {% if api_defects %}
 {% for d in api_defects %}
 #### {{ d.defect_id }} · [{{ d.severity }}] {{ d.title }}
-- **Элемент:** `{{ d.req_id }}`{% if d.related_req_ids %} ↔ `{{ d.related_req_ids | join("`, `") }}`{% endif %}{% if d.location_hint %} ({{ d.location_hint }}){% endif %}
+- **Элемент:** `{{ d.req_id }}`{{ " ↔ `" ~ (d.related_req_ids | join("`, `")) ~ "`" if d.related_req_ids else "" }}{{ " (" ~ d.location_hint ~ ")" if d.location_hint else "" }}
 - **Стандарт:** {{ d.standard_ref }}
 - **Цитата** (`{{ d.grounding_status }}`):
   > {{ d.quote | replace("\n", " ") }}
@@ -148,7 +150,7 @@
 {% if gap_defects %}
 {% for d in gap_defects %}
 #### {{ d.defect_id }} · [{{ d.severity }}] {{ d.title }}
-- **Привязка:** `{{ d.req_id }}`{% if d.location_hint %} — {{ d.location_hint }}{% endif %}
+- **Привязка:** `{{ d.req_id }}`{{ " — " ~ d.location_hint if d.location_hint else "" }}
 - **Стандарт:** {{ d.standard_ref }}
 - **Цитата / основание** (`{{ d.grounding_status }}`):
   > {{ d.quote | replace("\n", " ") }}

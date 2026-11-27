@@ -166,9 +166,6 @@ def run_deterministic_linter(doc: ParsedDocument, atoms: list[RequirementAtom]) 
             )
             continue
 
-        if atom.category in {"REVIEW_CHECKLIST", "APPROVALS"}:
-            continue
-
         m_open = OPEN_ENDED_RE.search(txt)
         if m_open:
             sev = "Critical" if atom.category in {"REST_API", "FR", "ACCEPTANCE", "DATA_MODEL"} else "Major"
@@ -644,6 +641,79 @@ def run_deterministic_linter(doc: ParsedDocument, atoms: list[RequirementAtom]) 
                     grounding_status="pending" if ui_atom else "missing_artifact",
                 )
             )
+
+        # FIN-10: Acceptance criteria completeness for excluded operations (transfers / cash withdrawals)
+        fr_excl = _find_atom_by_pattern(
+            atoms,
+            r"(перевод\w*|сняти\w*\s+наличн\w*).{0,60}(исключа\w*|не\s+вход\w*|не\s+учитыва\w*)|"
+            r"(исключа\w*|не\s+вход\w*|не\s+учитыва\w*).{0,60}(перевод\w*|сняти\w*\s+наличн\w*)",
+            {"FR"},
+        )
+        if fr_excl:
+            ac_atoms = [a for a in atoms if a.category == "ACCEPTANCE"]
+            has_cash_ac = any(
+                re.search(r"(снят\w*\s+наличн\w*|наличн\w*|\batm\b|банкомат)", a.raw_text, re.I)
+                for a in ac_atoms
+            )
+            has_mcc_spec = bool(
+                re.search(
+                    r"\b(mcc|p2p|quasi[- ]?cash|квази[- ]?кэш|между\s+своими\s+счетами|по\s+номеру\s+телефона)\b",
+                    full_low,
+                )
+            )
+            for ac in ac_atoms:
+                if not re.search(r"\bперев(ести|од\w*)\b", ac.raw_text, re.I):
+                    continue
+                if not re.search(r"(порог|лимит)", ac.raw_text, re.I):
+                    continue
+                cells = [c.strip() for c in ac.raw_text.strip().strip("|").split("|")]
+                expected_part = cells[-1] if len(cells) >= 3 else ac.raw_text
+                if not re.search(r"(push|пуш|уведомлен)", expected_part, re.I):
+                    extra_parts: list[str] = []
+                    if not has_mcc_spec:
+                        extra_parts.append(
+                            "не определена классификация исключаемых переводов (P2P, перевод по номеру телефона, "
+                            "между своими счетами, коды MCC / quasi-cash)"
+                        )
+                    if re.search(r"наличн", fr_excl.raw_text, re.I) and not has_cash_ac:
+                        extra_parts.append(
+                            f"отсутствует критерий приёмки для второго исключения из {fr_excl.report_id} — снятия наличных"
+                        )
+                    extra_text = f" Кроме того, {'; '.join(extra_parts)}." if extra_parts else ""
+                    defects.append(
+                        RawDefect(
+                            req_id=ac.report_id,
+                            related_req_ids=[fr_excl.report_id],
+                            scope="INDIVIDUAL",
+                            standard_ref="ISO 29148:2018 §5.2.5 (C4 Complete, C7 Verifiable); IEEE 830 §4.3.6",
+                            criterion="Проверяемость и полнота критерия приёмки (исключение переводов)",
+                            severity="Major",
+                            title=(
+                                f"Неполный ожидаемый результат в {ac.source_id} при проверке исключения "
+                                f"переводов ({fr_excl.source_id})"
+                            ),
+                            quote=ac.raw_text[:220],
+                            secondary_quote=fr_excl.raw_text[:220],
+                            explanation=(
+                                f"В {ac.report_id} ({ac.source_id}) тестируется граничный перевод вблизи порога "
+                                f"на соответствие правилу исключения из {fr_excl.report_id} ({fr_excl.source_id}), "
+                                "однако в ожидаемом результате проверяется только значение счётчика и не зафиксировано "
+                                "обязательное отсутствие отправки push-уведомления." + extra_text
+                            ),
+                            failure_scenario=(
+                                "Автотест QA по критерию приёмки проверит только неизменность счётчика и пропустит дефект, "
+                                "при котором перевод ошибочно триггерит отправку push либо по-разному классифицируется процессингом (MCC/quasi-cash)."
+                            ),
+                            suggested_fix=(
+                                f"Дополнить ожидаемый результат {ac.source_id}: явно указать «push-уведомление не отправляется»; "
+                                f"в {fr_excl.source_id} зафиксировать перечень исключаемых типов переводов/MCC и добавить отдельный "
+                                "критерий приёмки для снятия наличных."
+                            ),
+                            source_engine="linter",
+                            location_hint=f"{_loc(ac)} ↔ {_loc(fr_excl)}",
+                            rule_code="FIN-10",
+                        )
+                    )
 
     # 4. Template Completeness Index C_tpl in [0.0, 1.0]
     checks: list[tuple[str, bool]] = []
