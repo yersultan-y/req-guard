@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import os
+import warnings
+warnings.filterwarnings("ignore")
 import sys
 from pathlib import Path
 from typing import Optional

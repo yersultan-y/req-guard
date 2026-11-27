@@ -33,9 +33,9 @@ T = TypeVar("T", bound=BaseModel)
 PROMPT_VERSION = "2026.11.26-v1"
 
 DEFAULT_WATERFALL: list[tuple[str, str | None]] = [
+    ("gemini-3.6-flash", "MEDIUM"),
     ("gemini-4-hydrogen", "MEDIUM"),
     ("gemini-3.8-flash", "MEDIUM"),
-    ("gemini-3.6-flash", "MEDIUM"),
     ("gemini-3.5-flash-lite", "LOW"),
     ("gemini-2.5-flash", None),
 ]
@@ -256,7 +256,7 @@ class ResilientLLMClient:
                         "system_instruction": system_instruction,
                         "response_mime_type": "application/json",
                         "response_schema": schema_cls,
-                        "max_output_tokens": 16384,
+                        "max_output_tokens": 65536,
                     }
                     if lvl and not disable_thinking_for_model:
                         try:

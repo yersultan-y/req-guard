@@ -161,7 +161,7 @@ def run_audit(
             immutable_prefix=immutable_prefix,
             stage_prompt=build_pass3_cross_prompt(fact_ledger, linter_res.defects),
             schema_cls=CrossAuditOutput,
-            thinking_override="HIGH",
+            thinking_override="MEDIUM",
             prefer_fast=False,
         )
         for d in cross_out.contradictions:
