@@ -1,12 +1,34 @@
-# ReqGuard — ИИ-агент статической проверки требований
+# ReqGuard — Deterministic & Hybrid Requirements Auditor
 
-> **BCC-HUB × MNU FinTech Hackathon** · Автоматический аудит документов с требованиями до начала разработки и тестирования по стандартам **ISO/IEC/IEEE 29148:2018 (п. 5.2.5, 5.2.6)**, **IEEE Std 830-1998 (п. 4.3)**, **INCOSE GtWR**, **RFC 9110 / RFC 9457** и **OWASP API Top 10:2023**.
+> **BCC-HUB × MNU FinTech Hackathon** · Automated static & hybrid auditing of software/banking requirements specifications against **ISO/IEC/IEEE 29148:2018 (§5.2.5, §5.2.6)**, **IEEE Std 830-1998 (§4.3)**, **INCOSE GtWR**, **RFC 9110 / RFC 9457**, and **OWASP API Top 10:2023**.
+
+## Overview (English)
+
+**ReqGuard** audits `.pdf`, `.docx`, `.md`, and `.txt` requirements specifications on CPU-only hardware before engineering or QA begins. It combines a zero-token deterministic linter with a 4-pass structured LLM verification pipeline and programmatic quote grounding (`Exact → rapidfuzz ≥ 88% → Hard Drop`) to eliminate hallucinated findings and output a deterministic `Readiness Score (0–100)` with a CI/CD `GO / CONDITIONAL GO / NO-GO` quality gate.
+
+- **7-Stage Pipeline:** Multi-format parsing (with PDF diagram Vision) → Hierarchical Document AST slicing → Zero-token deterministic rules engine → Canonical Fact Ledger → Per-requirement ISO audit → Cross-requirement contradiction matrix → Adversarial critic, quote grounder, and scoring.
+- **Offline & CI/CD Ready:** Run `--offline` for zero-token deterministic checks or `--strict` for CI/CD exit codes (`0 = GO`, `1 = CONDITIONAL GO`, `2 = NO-GO`). Supports on-prem OpenAI-compatible endpoints via `--provider openai_compatible`.
+
+### Quick Start
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env   # add GEMINI_API_KEY (or use --offline for zero-token mode)
+
+python cli.py check-env
+python cli.py review path/to/requirements.md output/report.md --strict
+```
 
 ---
 
-## Быстрый старт (запуск одной командой)
+## Документация (Русский)
 
-### 1. Установка зависимостей (Python 3.10+, CPU, без GPU)
+> Автоматический аудит документов с требованиями до начала разработки и тестирования по стандартам **ISO/IEC/IEEE 29148:2018 (п. 5.2.5, 5.2.6)**, **IEEE Std 830-1998 (п. 4.3)**, **INCOSE GtWR**, **RFC 9110 / RFC 9457** и **OWASP API Top 10:2023**.
+
+### Быстрый старт (запуск одной командой)
+
+#### 1. Установка зависимостей (Python 3.10+, CPU, без GPU)
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate          # macOS / Linux
@@ -15,7 +37,7 @@ source .venv/bin/activate          # macOS / Linux
 pip install -r requirements.txt
 ```
 
-### 2. Получение бесплатного ключа Gemini API и настройка `.env`
+#### 2. Получение бесплатного ключа Gemini API и настройка `.env`
 1. Откройте [Google AI Studio (aistudio.google.com/apikey)](https://aistudio.google.com/apikey) и нажмите **Create API key** (достаточно бесплатного тарифа Free Tier).
 2. Создайте файл `.env` из шаблона и вставьте ключ:
 ```bash
@@ -27,7 +49,7 @@ cp .env.example .env
 python cli.py check-env
 ```
 
-### 3. Запуск проверки одной командой
+#### 3. Запуск проверки одной командой
 Агент принимает **путь к файлу требований** (`.pdf`, `.md`, `.docx`, `.txt`) и **путь к итоговому файлу отчёта** (`.md`):
 
 ```bash
@@ -54,9 +76,7 @@ python cli.py review path/to/requirements.md output/report_offline.md --offline
 
 Итоговый отчёт на русском языке сохраняется по пути, указанному вторым аргументом (например, `output/report.md`).
 
----
-
-## Архитектура (7-стадийный гибридный конвейер)
+### Архитектура (7-стадийный гибридный конвейер)
 
 1. **Парсинг (`src/req_guard/parser.py`)** — `.md`, `.pdf`, `.docx`, `.txt` без GPU. PDF: `pymupdf4llm` (`header=False, footer=False`, склейка межстраничных таблиц) → постраничный fallback `pdfplumber` → `pypdf` + PNG-рендер страниц со схемами для Gemini Vision. DOCX: обход XML в точном порядке параграфов и таблиц.
 2. **Иерархическая нарезка (`src/req_guard/slicer.py`)** — Document AST, стабильные ID (`REQ-FR-001`, `REQ-AC-001`, `REQ-API-001`…), сохранение исходных ID (`Ф-1`…), построчная нарезка таблиц и склейка блоков HTTP-статусов с JSON-примерами.
@@ -69,9 +89,7 @@ python cli.py review path/to/requirements.md output/report_offline.md --offline
    - **Quote Grounder (`src/req_guard/grounder.py`)** программно сверяет каждую цитату по исходному тексту (`Exact → rapidfuzz ≥ 88% → Hard Drop`);
    - **Scoring (`src/req_guard/scoring.py`)** вычисляет детерминированный `Readiness Score (0–100)` с потолком `≤ 59.0` при наличии хотя бы одного `Blocker` и выдаёт вердикт `GO / CONDITIONAL GO / NO-GO`.
 
----
-
-## Выбор модели LLM и отказоустойчивость на Free Tier
+### Выбор модели LLM и отказоустойчивость на Free Tier
 
 - Официальный SDK **`google-genai`** со строгим Structured Outputs (Pydantic v2).
 - Каскад моделей по умолчанию: `gemini-4-hydrogen → gemini-3.8-flash → gemini-3.6-flash → gemini-3.5-flash-lite → gemini-2.5-flash`.
@@ -79,9 +97,7 @@ python cli.py review path/to/requirements.md output/report_offline.md --offline
 - Весь аудит укладывается в **4–5 запросов** с единым неизменяемым префиксом (Implicit Context Caching) и локальным SHA-256 кэшем `.cache/`.
 - Поддержка on-prem контура банка через `--provider openai_compatible`.
 
----
-
-## Запуск автотестов
+### Запуск автотестов
 
 ```bash
 python -m unittest discover -s tests -v
